@@ -36,7 +36,7 @@ jobs:
           .\bin\ffmpeg.exe -version | Select-Object -First 1
       - name: Smoke-test the engine (analyze + tiny download + MP3)
           continue-on-error: true
-        run: python tests/smoke_test.py
+          run: python tests/smoke_test.py
       - name: Build portable EXE with PyInstaller (no console)
         run: python -m PyInstaller --noconfirm --clean SmartVideoDownloader.spec
 
