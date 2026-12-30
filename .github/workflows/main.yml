@@ -1,0 +1,67 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (64-bit)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Download FFmpeg + FFprobe (essentials build)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg_tmp -Force
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Copy-Item (Get-ChildItem ffmpeg_tmp -Recurse -Filter ffmpeg.exe).FullName bin\
+          Copy-Item (Get-ChildItem ffmpeg_tmp -Recurse -Filter ffprobe.exe).FullName bin\
+          .\bin\ffmpeg.exe -version | Select-Object -First 1
+
+      - name: Smoke-test the engine (analyze + tiny download + MP3)
+        run: python tests/smoke_test.py
+
+      - name: Build portable EXE with PyInstaller (no console)
+        run: python -m PyInstaller --noconfirm --clean SmartVideoDownloader.spec
+
+      - name: Verify portable EXE exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist\SmartVideoDownloader.exe)) { throw "EXE missing" }
+          Get-Item dist\SmartVideoDownloader.exe | Select-Object Name, Length
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc installer.iss
+          if (-not (Test-Path dist\SmartVideoDownloader_Setup.exe)) { throw "Setup missing" }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartVideoDownloader-Windows
+          path: |
+            dist/SmartVideoDownloader.exe
+            dist/SmartVideoDownloader_Setup.exe
+          if-no-files-found: error
